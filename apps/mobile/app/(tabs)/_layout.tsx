@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
-import { BookOpen, Library, Swords, User } from 'lucide-react-native';
+import { BookOpen, Library, Newspaper, Swords, User } from 'lucide-react-native';
 import { useRakuTheme } from '@/providers/ThemeProvider';
 import { hapticSelect } from '@/services/haptics';
 
@@ -40,6 +40,13 @@ export default function TabsLayout() {
         options={{
           title: 'Kho học',
           tabBarIcon: ({ color, size }) => <Library size={size - 2} color={color} />
+        }}
+      />
+      <Tabs.Screen
+        name="news"
+        options={{
+          title: 'Đọc báo',
+          tabBarIcon: ({ color, size }) => <Newspaper size={size - 2} color={color} />
         }}
       />
       <Tabs.Screen

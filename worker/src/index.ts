@@ -9,6 +9,8 @@ import {
   stripJsonFence
 } from './conversationHandlers.js';
 import { handleKanjiEnrich } from './kanjiEnrichHandler.js';
+import { handleNewsArticle, handleNewsFeed } from './newsHandlers.js';
+import { handleDictLookup } from './dictHandler.js';
 import {
   Question,
   QuestionSchema,
@@ -111,6 +113,48 @@ export default {
         );
         if (!authResult.ok) return authResult.response;
         return jsonResponse({ authenticated: true, user: authResult.user });
+      }
+
+      // News Reader & Zero-AI Dictionary Endpoints (public read-only, cached)
+      if (
+        url.pathname === '/api/news/feed' ||
+        url.pathname === '/api/news/article' ||
+        url.pathname === '/api/dict/lookup'
+      ) {
+        if (request.method !== 'GET') {
+          return jsonResponse({ error: 'Method Not Allowed' }, 405);
+        }
+
+        const cfCache =
+          typeof caches !== 'undefined' && 'default' in caches
+            ? (caches as unknown as { default: Cache }).default
+            : null;
+        const cacheKey = new Request(url.toString(), { method: 'GET' });
+        if (cfCache) {
+          const cached = await cfCache.match(cacheKey);
+          if (cached) return cached;
+        }
+
+        const result =
+          url.pathname === '/api/news/feed'
+            ? await handleNewsFeed(url)
+            : url.pathname === '/api/news/article'
+              ? await handleNewsArticle(url)
+              : await handleDictLookup(url);
+
+        if (!result.ok) {
+          return jsonResponse({ error: result.error }, result.status);
+        }
+
+        const response = jsonResponse(
+          { success: true, ...result.data },
+          200,
+          { 'Cache-Control': `public, max-age=${result.cacheSeconds}` }
+        );
+        if (cfCache && typeof _ctx?.waitUntil === 'function') {
+          _ctx.waitUntil(cfCache.put(cacheKey, response.clone()));
+        }
+        return response;
       }
 
       // AI Question Generator Endpoint (Section 8)

@@ -15,7 +15,7 @@ import {
 } from '@raku/core';
 import { auth } from './firebase';
 
-function resolveApiBaseUrl(): string {
+export function resolveApiBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
   if (configured) {
     return configured.replace(/\/+$/, '');

@@ -16,6 +16,7 @@ import {
   Cloud,
   ChevronDown,
   Download,
+  Newspaper,
   Swords
   // Lock // Khi cần bật lại mật khẩu Firestore: uncomment Lock
 } from 'lucide-react';
@@ -123,8 +124,11 @@ const ArenaView = lazy(() => import('./components/ArenaView').then(({ ArenaView:
 const OutputPracticeHub = lazy(() =>
   import('./components/OutputPracticeHub').then(({ OutputPracticeHub: Hub }) => ({ default: Hub }))
 );
+const NewsReaderView = lazy(() =>
+  import('./components/NewsReaderView').then(({ NewsReaderView: View }) => ({ default: View }))
+);
 
-type AppTab = 'study' | 'library' | 'practice' | 'profile';
+type AppTab = 'study' | 'library' | 'news' | 'practice' | 'profile';
 type LibrarySection = 'kanji' | 'grammar';
 type PracticeSection = 'exercises' | 'output' | 'arena';
 
@@ -209,6 +213,7 @@ export function App() {
   const navigationItems = [
     { id: 'study' as const, label: 'Học', icon: BookOpen },
     { id: 'library' as const, label: 'Kho học', icon: Library },
+    { id: 'news' as const, label: 'Đọc báo', icon: Newspaper },
     { id: 'practice' as const, label: 'Luyện tập', icon: Swords },
     { id: 'profile' as const, label: 'Hồ sơ', icon: UserIcon }
   ];
@@ -1696,16 +1701,19 @@ export function App() {
     let nextDecks = decks;
 
     if (!targetDeckId || !decks.some((d) => d.id === targetDeckId)) {
-      const CONV_DECK_ID = 'deck_conversation_phrases';
-      targetDeckId = CONV_DECK_ID;
-      if (!decks.some((d) => d.id === CONV_DECK_ID)) {
+      const isNewsDeck = targetDeckId === 'deck_news_reading';
+      const FALLBACK_DECK_ID = isNewsDeck ? 'deck_news_reading' : 'deck_conversation_phrases';
+      targetDeckId = FALLBACK_DECK_ID;
+      if (!decks.some((d) => d.id === FALLBACK_DECK_ID)) {
         const now = new Date().toISOString();
-        const convDeck: Deck = {
-          id: CONV_DECK_ID,
+        const createdDeck: Deck = {
+          id: FALLBACK_DECK_ID,
           folderId: null,
-          name: 'Cụm từ hội thoại & Đặt câu',
-          description: 'Các cụm từ hay được lưu từ Đặt câu thông minh và Hội thoại nhập vai AI.',
-          color: '#245C52',
+          name: isNewsDeck ? 'Từ vựng Đọc báo' : 'Cụm từ hội thoại & Đặt câu',
+          description: isNewsDeck
+            ? 'Từ vựng mới lưu trong quá trình đọc báo tiếng Nhật kèm câu ví dụ.'
+            : 'Các cụm từ hay được lưu từ Đặt câu thông minh và Hội thoại nhập vai AI.',
+          color: isNewsDeck ? '#B55239' : '#245C52',
           cardType: 'word',
           cardIds: [],
           newCardsPerDay: 20,
@@ -1716,7 +1724,7 @@ export function App() {
           createdAt: now,
           updatedAt: now
         };
-        nextDecks = [...decks, convDeck];
+        nextDecks = [...decks, createdDeck];
         decksRef.current = nextDecks;
         setDecks(nextDecks);
         saveUserDecks(currentUid, nextDecks);
@@ -2364,6 +2372,24 @@ export function App() {
           </div>
         )}
 
+        {/* TAB 2.5: ĐỌC BÁO TIẾNG NHẬT */}
+        {activeTab === 'news' && (
+          <Suspense
+            fallback={
+              <div className="raku-card p-8 text-center text-sm text-raku-muted">
+                Đang tải trình đọc báo...
+              </div>
+            }
+          >
+            <NewsReaderView
+              decks={decks}
+              customKanjiMap={customKanjiMap}
+              onSelectKanji={(char) => setSelectedKanjiChar(char)}
+              onSavePhraseToDeck={handleSavePhraseToDeck}
+            />
+          </Suspense>
+        )}
+
         {/* TAB 3: LUYỆN TẬP (Bài tập ngữ pháp | Hội thoại & Đặt câu | Đấu trường) */}
         {activeTab === 'practice' && (
           <div className="space-y-5">
@@ -2886,7 +2912,7 @@ export function App() {
           aria-label="Thanh điều hướng chính"
           className="fixed inset-x-0 bottom-0 z-30 border-t border-raku-line bg-raku-surface/95 px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom,0px))] backdrop-blur-sm lg:hidden"
         >
-          <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
+          <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
             {navigationItems.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}

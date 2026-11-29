@@ -488,16 +488,19 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
       let nextDecks = decksRef.current;
 
       if (!targetDeckId || !nextDecks.some((d) => d.id === targetDeckId)) {
-        const CONV_DECK_ID = 'deck_conversation_phrases';
-        targetDeckId = CONV_DECK_ID;
-        if (!nextDecks.some((d) => d.id === CONV_DECK_ID)) {
+        const isNewsDeck = targetDeckId === 'deck_news_reading';
+        const FALLBACK_DECK_ID = isNewsDeck ? 'deck_news_reading' : 'deck_conversation_phrases';
+        targetDeckId = FALLBACK_DECK_ID;
+        if (!nextDecks.some((d) => d.id === FALLBACK_DECK_ID)) {
           const now = new Date().toISOString();
-          const convDeck: Deck = {
-            id: CONV_DECK_ID,
+          const createdDeck: Deck = {
+            id: FALLBACK_DECK_ID,
             folderId: null,
-            name: 'Cụm từ hội thoại & Đặt câu',
-            description: 'Các cụm từ hay được lưu từ Đặt câu thông minh và Hội thoại nhập vai AI.',
-            color: '#245C52',
+            name: isNewsDeck ? 'Từ vựng Đọc báo' : 'Cụm từ hội thoại & Đặt câu',
+            description: isNewsDeck
+              ? 'Từ vựng mới lưu trong quá trình đọc báo tiếng Nhật kèm câu ví dụ.'
+              : 'Các cụm từ hay được lưu từ Đặt câu thông minh và Hội thoại nhập vai AI.',
+            color: isNewsDeck ? '#B55239' : '#245C52',
             cardType: 'word',
             cardIds: [],
             newCardsPerDay: 20,
@@ -508,7 +511,7 @@ export function StudyProvider({ children }: { children: React.ReactNode }) {
             createdAt: now,
             updatedAt: now
           };
-          nextDecks = [...nextDecks, convDeck];
+          nextDecks = [...nextDecks, createdDeck];
           decksRef.current = nextDecks;
           setDecks(nextDecks);
           void mobileRepository.saveDecks(uid, nextDecks);
