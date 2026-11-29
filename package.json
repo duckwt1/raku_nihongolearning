@@ -19,7 +19,8 @@
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "emulators": "firebase emulators:start --config firebase/firebase.json",
-    "deploy:rules": "firebase deploy --only firestore:rules"
+    "deploy:rules": "firebase deploy --only firestore:rules",
+    "deploy:cloudflare": "npm run build --workspace=@raku/web && npm run deploy --workspace=@raku/worker && npm run deploy --workspace=@raku/web"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
