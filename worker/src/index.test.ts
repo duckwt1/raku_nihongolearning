@@ -358,3 +358,21 @@ it('requires complete nested JSON structures and preserves allowed coach statuse
       properties:{status:{type:'string',enum:['great','fix']}}}}
   }});
 });
+
+it('checks mission evidence against the learner and suppresses mirrored corrections', async () => {
+  const scenario = BUILTIN_CONVERSATION_SCENARIOS[0]!;
+  const provider = createMockProvider(() => JSON.stringify({
+    replyJp: 'こちらへどうぞ。', replyVi: 'Mời bạn.',
+    coach: { status:'great', naturalJp:'こちらへどうぞ。', noteVi:'Đúng.', issues:[] },
+    evidence: [{id:'m1',quote:'一人です'}, {id:'m2',quote:'何名様'}, {id:'m3',quote:'。'}],
+    shouldWrapUp: true
+  }));
+  const result = await handleConversationReply({
+    scenario, history:[{role:'assistant',textJp:'何名様ですか。'}], userMessage:'一人です。'
+  },provider);
+  expect(result).toMatchObject({ok:true,data:{reply:{completedMissionIds:['m1'],shouldWrapUp:false}}});
+  if(result.ok) expect(result.data.reply.coach.naturalJp).toBeUndefined();
+  expect(JSON.parse(provider.calls[0]!.userPrompt)).toMatchObject({
+    transcript:[{speaker:'partner',text:'何名様ですか。'}], learnerNow:'一人です。'
+  });
+});
