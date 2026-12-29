@@ -1,3 +1,4 @@
+import { roleplayBranches } from './roleplayBranches.js';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_CONVERSATION_SCENARIOS } from '@raku/core';
 import {
@@ -320,5 +321,30 @@ describe('Conversation & Sentence Check AI Handlers', () => {
       expect(res.data.kanji[0]?.source).toBe('ai');
       expect(res.data.kanji[0]?.lookalikes).toEqual(['描']);
     }
+  });
+});
+
+describe('actor-only details', () => {
+  it('provides two different options for every built-in role', () => {
+    for (const scenario of BUILTIN_CONVERSATION_SCENARIOS) {
+      expect(new Set(roleplayBranches[scenario.id]).size).toBe(2);
+    }
+  });
+  it('keeps private facts out of hints and blocks early completion', async () => {
+    const scenario = {...BUILTIN_CONVERSATION_SCENARIOS.find(s => s.id === 'scn_n4_delivery')!, variant:1};
+    const body = {scenario, history:[{role:'assistant', textJp:scenario.starterJp}], userMessage:'再配達をお願いします。'};
+    const provider = createMockProvider(() => JSON.stringify({
+      replyJp:'番号をお願いします。', replyVi:'Xin cho biết mã.', coach:{status:'great', noteVi:'Ổn',issues:[]},
+      completedMissionIds:['m1'], shouldWrapUp:true
+    }));
+    const result = await handleConversationReply(body, provider);
+    expect(result).toMatchObject({ok:true, data:{reply:{shouldWrapUp:false}}});
+    const branches = roleplayBranches[scenario.id]!;
+    expect(provider.calls[0]?.systemPrompt).toContain(branches[1]);
+    expect(provider.calls[0]?.systemPrompt).not.toContain(branches[0]);
+    await handleConversationHint(body, provider);
+    expect(JSON.stringify(provider.calls[1])).not.toContain(branches[1]);
+    await handleConversationReply({...body,scenario:{...scenario,isCustom:true}},provider);
+    expect(provider.calls[2]?.systemPrompt).not.toContain(branches[1]);
   });
 });

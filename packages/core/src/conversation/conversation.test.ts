@@ -9,6 +9,8 @@ import {
 } from './quickReplyBank.js';
 import {
   BUILTIN_CONVERSATION_SCENARIOS,
+  findRoleplays,
+  nextRoleplay,
   buildCustomStudyCardFromPhrase,
   isDuplicatePhraseInDeck,
   matchTargetWordsLive,
@@ -66,15 +68,38 @@ describe('normalizeJapaneseSurface', () => {
 });
 
 describe('BUILTIN_CONVERSATION_SCENARIOS', () => {
-  it('contains 12 valid scenarios covering N5 through N1', () => {
-    expect(BUILTIN_CONVERSATION_SCENARIOS.length).toBeGreaterThanOrEqual(12);
+  it('contains 32 valid scenarios covering N5 through N1', () => {
+    expect(BUILTIN_CONVERSATION_SCENARIOS.length).toBeGreaterThanOrEqual(32);
+    expect(new Set(BUILTIN_CONVERSATION_SCENARIOS.map(s => s.id)).size).toBe(BUILTIN_CONVERSATION_SCENARIOS.length);
     const levels = new Set<string>();
     for (const scenario of BUILTIN_CONVERSATION_SCENARIOS) {
       const parsed = ConversationScenarioSchema.safeParse(scenario);
       expect(parsed.success).toBe(true);
+      expect(new Set(scenario.missions.map(m => m.id)).size).toBe(3);
+      expect(scenario.missions.every(m => m.hintJp)).toBe(true);
       levels.add(scenario.jlpt);
     }
     expect(levels).toEqual(new Set(['N5', 'N4', 'N3', 'N2', 'N1']));
+  });
+});
+
+describe('roleplay discovery and replay', () => {
+  it('combines level, category, Japanese and accent-insensitive Vietnamese', () => {
+    expect(findRoleplays('N4', 'work', 'di muon tau')[0]?.id).toBe('scn_n4_shift');
+    expect(findRoleplays('N4', 'daily', '再配達')[0]?.id).toBe('scn_n4_delivery');
+    expect(findRoleplays('N5', 'work', '再配達')).toHaveLength(0);
+  });
+
+  it('alternates new sessions, preserves the saved variant and leaves custom roles alone', () => {
+    const original = findRoleplays('N4', 'daily', '再配達')[0]!;
+    const first = nextRoleplay(original, []);
+    const history = [{scenario:first, startedAt:'2026-01-01'}];
+    const second = nextRoleplay(original, history);
+    expect(ConversationScenarioSchema.parse(first).variant).toBe(0);
+    expect(second.variant).toBe(1);
+    expect(nextRoleplay(original, [...history, {scenario:second, startedAt:'2026-01-02'}]).variant).toBe(0);
+    expect(nextRoleplay({...original, isCustom:true}, history).variant).toBeUndefined();
+    expect(original.variant).toBeUndefined();
   });
 });
 

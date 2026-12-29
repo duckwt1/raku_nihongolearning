@@ -32,7 +32,9 @@ import {
   X
 } from 'lucide-react-native';
 import {
-  BUILTIN_CONVERSATION_SCENARIOS,
+  findRoleplays,
+  nextRoleplay,
+  practiceCategories,
   CONVERSATION_CATEGORY_LABELS,
   POLITENESS_LABELS,
   isDuplicatePhraseInDeck,
@@ -85,10 +87,9 @@ export function ConversationLobbyNative({
   const [customJlpt, setCustomJlpt] = useState<JlptLevel>('N3');
   const [customPoliteness, setCustomPoliteness] = useState<PolitenessLevel>('polite');
 
-  const filtered = useMemo(() => {
-    if (jlptFilter === 'all') return BUILTIN_CONVERSATION_SCENARIOS;
-    return BUILTIN_CONVERSATION_SCENARIOS.filter((s) => s.jlpt === jlptFilter);
-  }, [jlptFilter]);
+  const [category, setCategory] = useState<ConversationScenario['category'] | 'all'>('all');
+  const [search, setSearch] = useState('');
+  const filtered = useMemo(() => findRoleplays(jlptFilter, category, search), [jlptFilter, category, search]);
 
   const handleCreateCustom = () => {
     if (!customTitle.trim() || !customAiRole.trim() || !customSetting.trim()) return;
@@ -154,6 +155,27 @@ export function ConversationLobbyNative({
         })}
       </ScrollView>
 
+      <TextInput accessibilityLabel="Tìm tình huống" value={search} onChangeText={setSearch}
+        placeholder="Tìm tình huống, vai hoặc từ khóa Nhật" placeholderTextColor={colors.muted}
+        style={{ minHeight: 44, paddingHorizontal: 12, borderRadius: 12, color: colors.ink,
+          borderColor: colors.line, borderWidth: 1, backgroundColor: colors.surface }} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
+        {(['all', ...practiceCategories] as const).map(key => (
+          <Pressable key={key} onPress={() => setCategory(key)} accessibilityRole="button"
+            accessibilityState={{ selected: category === key }}
+            style={[styles.pill, { minHeight: 44, justifyContent: 'center', borderColor: category === key ? colors.accent : colors.line,
+              backgroundColor: category === key ? colors.accentSoft : colors.surface }]}>
+            <Text style={{color: category === key ? colors.accent : colors.body, fontSize: 13}}>
+              {key === 'all' ? 'Tất cả chủ đề' : CONVERSATION_CATEGORY_LABELS[key]}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {filtered.length ? <Text style={{fontSize: 12, color: colors.muted}}>
+        {filtered.length} tình huống · Bắt đầu lại để gặp diễn biến khác.
+      </Text> : <Pressable accessibilityRole="button" onPress={() => {setSearch(''); setCategory('all'); setJlptFilter('all');}}>
+        <Text style={{paddingVertical: 12, color: colors.accent}}>Không tìm thấy tình huống · Xóa bộ lọc</Text>
+      </Pressable>}
       <View style={styles.lobbyActionRow}>
         <Pressable
           onPress={() => {
@@ -286,7 +308,7 @@ export function ConversationLobbyNative({
             <Pressable
               onPress={() => {
                 hapticTap();
-                onStartScenario(scn, attachWords);
+                onStartScenario(nextRoleplay(scn, sessions), attachWords);
               }}
               style={({ pressed }) => [
                 styles.startBtn,
@@ -446,6 +468,7 @@ export function ConversationChatShellNative({
   const [showReading, setShowReading] = useState(true);
   const [showVi, setShowVi] = useState(false);
   const [speechRate, setSpeechRate] = useState(0.92);
+  const [example, setExample] = useState<string | null>(null);
   const [showMissions, setShowMissions] = useState(true);
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
 
@@ -690,6 +713,8 @@ export function ConversationChatShellNative({
       {/* Collapsible Missions & Target Words */}
       {showMissions && (
         <View style={[styles.missionBox, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <Text style={{fontSize: 12, color: colors.muted}}>{session.scenario.settingVi}</Text>
+          {completedSet.size === session.scenario.missions.length && <Text style={{color: colors.good, fontSize: 12}}>Đã đủ nhiệm vụ · Bạn có thể chào kết thúc và bấm Tổng kết.</Text>}
           {session.scenario.missions.map((m) => {
             const done = completedSet.has(m.id);
             return (
@@ -699,15 +724,23 @@ export function ConversationChatShellNative({
                 ) : (
                   <Circle size={14} color={colors.muted} />
                 )}
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 12,
-                    color: done ? colors.good : colors.body
-                  }}
+                <Pressable
+                  style={{ flex: 1 }} disabled={!m.hintJp || done}
+                  accessibilityRole={m.hintJp && !done ? 'button' : 'text'}
+                  accessibilityState={{ expanded: example === m.id && !done }}
+                  hitSlop={3}
+                  onPress={() => setExample(example === m.id ? null : m.id)}
                 >
-                  {m.titleVi}
-                </Text>
+                  <Text style={{fontSize: 12, color: done ? colors.good : colors.body}}>
+                    {m.titleVi}
+                    {!done && m.hintJp && <Text style={{color: colors.accent}}>
+                      {example === m.id ? ' · Ẩn mẫu' : ' · Câu mẫu'}
+                    </Text>}
+                  </Text>
+                  {!done && m.hintJp && example === m.id && (
+                    <Text selectable style={{fontSize: 14, color: colors.ink, marginTop: 4}}>{m.hintJp}</Text>
+                  )}
+                </Pressable>
               </View>
             );
           })}

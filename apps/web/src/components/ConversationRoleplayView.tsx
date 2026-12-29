@@ -22,7 +22,9 @@ import {
   X
 } from 'lucide-react';
 import {
-  BUILTIN_CONVERSATION_SCENARIOS,
+  findRoleplays,
+  nextRoleplay,
+  practiceCategories,
   CONVERSATION_CATEGORY_LABELS,
   POLITENESS_LABELS,
   isDuplicatePhraseInDeck,
@@ -124,10 +126,9 @@ export function ConversationRoleplayView({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeSession?.messages.length, isSending]);
 
-  const filteredScenarios = useMemo(() => {
-    if (jlptFilter === 'all') return BUILTIN_CONVERSATION_SCENARIOS;
-    return BUILTIN_CONVERSATION_SCENARIOS.filter((s) => s.jlpt === jlptFilter);
-  }, [jlptFilter]);
+  const [category, setCategory] = useState<ConversationScenario['category'] | 'all'>('all');
+  const [search, setSearch] = useState('');
+  const filteredScenarios = useMemo(() => findRoleplays(jlptFilter, category, search), [jlptFilter, category, search]);
 
   const liveMatchedWords = useMemo(() => {
     if (!activeSession) return new Set<string>();
@@ -471,7 +472,15 @@ export function ConversationRoleplayView({
                   ) : (
                     <Circle className="mt-0.5 h-4 w-4 shrink-0 text-raku-muted" />
                   )}
-                  <span>{m.titleVi}</span>
+                  <div>
+                    <span>{m.titleVi}</span>
+                    {m.hintJp && !done && (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer py-1 font-medium text-raku-accent">Câu mẫu</summary>
+                        <p lang="ja" className="font-jp text-sm leading-relaxed">{m.hintJp}</p>
+                      </details>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -922,6 +931,21 @@ export function ConversationRoleplayView({
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="search" aria-label="Tìm tình huống" placeholder="Tìm tình huống, vai hoặc từ khóa tiếng Nhật"
+          value={search} onChange={e => setSearch(e.target.value)}
+          className="min-w-0 grow rounded-xl border border-raku-line bg-raku-surface px-3 py-2 text-sm text-raku-ink" />
+        <select aria-label="Chủ đề" value={category} onChange={e => setCategory(e.target.value as typeof category)}
+          className="rounded-xl border border-raku-line bg-raku-surface px-3 py-2 text-sm text-raku-ink">
+          <option value="all">Tất cả chủ đề</option>
+          {practiceCategories.map(key => <option key={key} value={key}>{CONVERSATION_CATEGORY_LABELS[key]}</option>)}
+        </select>
+        <span role="status" className="text-xs text-raku-muted">{filteredScenarios.length} tình huống</span>
+        {!filteredScenarios.length && <button className="text-sm text-raku-accent" onClick={() => {
+          setCategory('all'); setSearch(''); setJlptFilter('all');
+        }}>Xóa bộ lọc</button>}
+      </div>
+      <p className="text-xs text-raku-muted">Bắt đầu lại để gặp diễn biến khác. Mở phiên gần đây để nói tiếp.</p>
       {/* Built-in Scenario Grid */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {filteredScenarios.map((scn) => (
@@ -955,7 +979,7 @@ export function ConversationRoleplayView({
 
             <button
               type="button"
-              onClick={() => void startScenario(scn)}
+              onClick={() => void startScenario(nextRoleplay(scn, sessions))}
               className="raku-btn-primary mt-4 min-h-9 w-full text-xs"
             >
               <Sparkles className="h-3.5 w-3.5" />

@@ -139,6 +139,7 @@ export const ConversationScenarioSchema = z.object({
   starterJp: z.string().min(1),
   starterReading: z.string().default(''),
   starterVi: z.string().min(1),
+  variant: z.union([z.literal(0), z.literal(1)]).optional(),
   isCustom: z.boolean().optional()
 });
 export type ConversationScenario = z.infer<typeof ConversationScenarioSchema>;

@@ -1,3 +1,4 @@
+import { EVERYDAY_SCENARIOS } from './everydayScenarios.js';
 import { KANJI_BY_CHAR, SEED_WORDS } from '../data/index.js';
 import { createNewCard } from '../fsrs/scheduler.js';
 import type { StudyCard } from '../fsrs/studySession.js';
@@ -292,8 +293,35 @@ export const BUILTIN_CONVERSATION_SCENARIOS: ConversationScenario[] = [
     starterJp: 'お忙しいところ恐れ入ります。先ほどお送りした追加要件ですが、当初のリリース日に間に合わせていただくことは可能でしょうか？',
     starterReading: 'おいそがしいところおそれいります。さきほどおおくりしたついかりょうけんですが、とうしょのリリースびにまにあわせていただくことはかのうでしょうか？',
     starterVi: 'Xin lỗi đã làm phiền lúc bận rộn. Về yêu cầu bổ sung tôi vừa gửi lúc nãy, phía anh/chị có thể hoàn thành kịp ngày phát hành ban đầu không?'
-  }
+  },
+  ...EVERYDAY_SCENARIOS
 ];
+
+export const practiceCategories = Object.keys(CONVERSATION_CATEGORY_LABELS)
+  .filter((key): key is Exclude<ConversationScenario['category'], 'custom'> => key !== 'custom');
+
+function searchKey(value: string) {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').normalize('NFC');
+}
+
+export function findRoleplays(level: JlptLevel | 'all', category: ConversationScenario['category'] | 'all', query: string) {
+  const terms = searchKey(query.trim()).split(/\s+/);
+  return BUILTIN_CONVERSATION_SCENARIOS.filter(s => {
+    if (level !== 'all' && s.jlpt !== level) return false;
+    if (category !== 'all' && s.category !== category) return false;
+    const haystack = searchKey([s.titleVi, s.titleJp, s.aiRoleVi, s.aiRoleJp, s.userRoleVi, s.settingVi,
+      s.starterJp, ...s.missions.map(m => m.titleVi)].join(' '));
+    return terms.every(term => haystack.includes(term));
+  });
+}
+
+// A replay changes the situation. Resuming a saved session keeps its original variant.
+export function nextRoleplay(scenario: ConversationScenario, sessions: readonly { scenario: ConversationScenario; startedAt: string }[]): ConversationScenario {
+  if (scenario.isCustom || scenario.category === 'custom') return scenario;
+  const previous = sessions.filter(s => s.scenario.id === scenario.id)
+    .sort((a,b) => b.startedAt.localeCompare(a.startedAt))[0];
+  return { ...scenario, variant: previous?.scenario.variant === 0 ? 1 : 0 };
+}
 
 /**
  * Extracts Kanji characters and looks up their Han-Viet meanings from SEED_KANJI.
