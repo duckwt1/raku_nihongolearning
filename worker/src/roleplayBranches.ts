@@ -49,8 +49,8 @@ export const roleplayBranches: Record<string, readonly [string, string]> = {
     'Cần bản trình diễn đầy đủ đúng hạn nhưng có thể lùi triển khai chính thức.'
   ],
   scn_n5_konbini: [
-    'Lò đang bận, cần chờ hai phút nếu muốn hâm.',
-    'Máy thẻ đang bảo trì, có thể trả tiền mặt hoặc dùng mã QR.'
+    '温めるなら、レンジが使用中で２分待ち。必ず先に２分待てるか聞く。',
+    'カード端末が故障中。現金かQRコードなら支払い可能。'
   ],
   scn_n5_cafe: [
     'Cốc nhỏ vừa hết, cỡ vừa đắt hơn 50 yên.',
@@ -65,20 +65,20 @@ export const roleplayBranches: Record<string, readonly [string, string]> = {
     'Chưa tìm thấy, quầy nhận thông tin mới lúc 11 giờ.'
   ],
   scn_n4_delivery: [
-    'Tối nay đã kín, sáng mai còn lịch từ 9 đến 12 giờ.',
-    'Có khung 19–21 giờ, cần người nhận trực tiếp vì phải ký.'
+    '今夜は満枠。明日の午前中（9時〜12時）が一つの配達枠。午前中で合意したら予約を確定し、時刻を再度聞かない。',
+    '本日19時〜21時の枠で配達可能。サインが必要なので直接受け取れるか確認する。'
   ],
   scn_n4_clinic: [
     'Thứ Bảy kín, thứ Sáu còn 16 giờ.',
     'Thứ Sáu chỉ còn 18 giờ, thứ Bảy có thể đăng ký chờ.'
   ],
   scn_n4_shift: [
-    'Đồng nghiệp có thể mở quầy thay nếu được nhờ.',
-    'Chưa có người thay, cần báo lại tình hình lúc 9 giờ 10.'
+    '頼まれたら同僚が先にレジを開けられる。',
+    '代わりの人がいないためレジは開けられない。9時10分にもう一度連絡するように頼む。'
   ],
   scn_n4_invite: [
-    'Chủ nhật rảnh sau 4 giờ, thích đi uống trà.',
-    'Chủ nhật có lịch gia đình, có thể hẹn tuần sau.'
+    '日曜は午後4時以降なら空いている。友達をお茶に誘う。',
+    '日曜は家族と過ごす。来週なら会える。'
   ],
   scn_n3_city: [
     'Quầy đang chờ 40 phút, có thể lấy danh sách giấy tờ rồi quay lại.',
@@ -89,8 +89,8 @@ export const roleplayBranches: Record<string, readonly [string, string]> = {
     'Thợ có thể tới trong khoảng 10–12 giờ, cần xác nhận có người mở cửa.'
   ],
   scn_n3_hotel: [
-    'Sau khi xem email, tìm thấy đặt phòng trùng tên, có phòng đúng yêu cầu.',
-    'Hết phòng hai giường, có thể bố trí hai phòng đơn cùng tầng không phụ phí sau khi kiểm tra email.'
+    'メールを確認したら同姓の別の予約と判明。謝罪し、予約通りツインに案内。料金は予約通り。',
+    'メール確認後、ツインは満室なので同じ階のシングル２室を追加料金なしで提案。'
   ],
   scn_n3_school: [
     'Không đổi được lịch nhưng nhận phần ghi hình trước 20 giờ.',
@@ -109,16 +109,16 @@ export const roleplayBranches: Record<string, readonly [string, string]> = {
     'Sếp cần số khách hủy chứ không phải doanh số, dữ liệu vùng có thể gửi bổ sung.'
   ],
   scn_n2_phone: [
-    'Bạn là Sato của Aoba, muốn xác nhận báo giá trước 14 giờ, cần người thay.',
-    'Bạn là Mori của Hikari, muốn dời cuộc gặp ngày mai, gọi lại sau 15 giờ được.'
+    'あなたは青葉の佐藤。名乗って、14時までに見積書を確認したいので別の担当者を頼む。',
+    'あなたは光の森。明日の面談を変更したい。15時以降に折り返してもらう。'
   ],
   scn_n1_mediation: [
     'Bạn phản đối khẳng định nhân quả, chấp nhận mô tả tương quan.',
     'Bạn nghi ngại cỡ mẫu, muốn ghi rõ đây là kết quả sơ bộ.'
   ],
   scn_n1_client: [
-    'Bạn cần bản tóm tắt cho lãnh đạo trong một giờ, chưa cần kết luận cuối.',
-    'Bạn lo nhất là phát hiện muộn, cần một đầu mối liên hệ khi tái diễn.'
+    '経営陣向けに１時間以内に速報が必要。最終報告は後でよい。',
+    '検知の遅れが心配。再発時にこちらから連絡できる窓口を相手に尋ねる。自分の連絡先を伝えない。'
   ],
   scn_n1_event: [
     'Không thể bỏ quầy đã nhận tài trợ nhưng có thể rút ngắn thời gian.',
