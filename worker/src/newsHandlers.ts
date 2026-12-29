@@ -1,5 +1,6 @@
 import { readerSources, type ReaderSource } from '@raku/core';
 export type NewsSourceId = ReaderSource;
+const asahiHeadlines = 'https://news.google.com/rss/search?q=site%3Awww.asahi.com&hl=ja&gl=JP&ceid=JP%3Aja';
 const extraFeeds = {
   asahi: 'https://www.asahi.com/rss/asahi/newsheadlines.rdf',
   mainichi: 'https://mainichi.jp/rss/etc/mainichi-flash.rss',
@@ -501,13 +502,26 @@ export async function handleNewsFeed(
   }
 
   try {
-    const res = await fetchFn(feedUrl, { headers: { Accept: 'application/rss+xml, application/rdf+xml, application/xml, */*' } });
+    const headers = { Accept: 'application/rss+xml, application/rdf+xml, application/xml, */*' };
+    let res = await fetchFn(feedUrl, { headers });
+    // Asahi's direct feed can reject edge requests. Only use attributed headlines.
+    const syndicated = sourceParam === 'asahi' && !res.ok;
+    if (syndicated) res = await fetchFn(asahiHeadlines, { headers });
     if (!res.ok) {
       return { ok: false, status: 502, error: `Không thể tải danh sách tin từ ${sourceParam} (HTTP ${res.status}).` };
     }
     const xml = await res.text();
     const limit = sourceParam === 'nhk' ? 20 : 12;
-    const items = parseRssItems(xml, sourceParam, category, limit);
+    let items = parseRssItems(xml, sourceParam, category, limit);
+    if (syndicated) {
+      items = items.filter(item => item.url.startsWith('https://news.google.com/rss/articles/'))
+        .map(item => ({
+          ...item,
+          title: item.title.replace(/\s*-\s*朝日新聞(?:デジタル)?$/, ''),
+          summary: '',
+          mediaName: 'Asahi · Google News'
+        }));
+    }
     if (!items.length) return { ok: false, status: 502, error: 'Nguồn báo không trả về bài hợp lệ. Hãy thử nguồn khác.' };
     return {
       ok: true,

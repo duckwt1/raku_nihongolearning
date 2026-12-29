@@ -234,6 +234,15 @@ describe('News source adapters', () => {
     expect(response).toMatchObject({ok:false,status:502});
   });
 
+  it('uses attributed Asahi headlines when the direct feed is unavailable', async () => {
+    const result = await handleNewsFeed(new URL('https://local/api/news/feed?source=asahi'), async input =>
+      String(input).startsWith('https://news.google.com/rss/search?')
+        ? new Response('<item><title>東京 - 朝日新聞</title><link>https://news.google.com/rss/articles/test</link><description>東京</description></item>')
+        : new Response(null, {status:403})
+    );
+    expect(result).toMatchObject({ok:true, data:{items:[{title:'東京', summary:'', mediaName:'Asahi · Google News', isFlashOnly:true}]}});
+  });
+
   it('requires login to translate', async () => {
     const req = new Request('https://local/api/news/translate', {method:'POST',body:'{}'});
     expect((await worker.fetch(req, {}, {} as ExecutionContext)).status).toBe(401);
