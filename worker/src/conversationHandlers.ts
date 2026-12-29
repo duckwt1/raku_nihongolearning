@@ -385,6 +385,14 @@ function transcript(history: AiConversationTurn[]) {
   }));
 }
 
+// Tens of minutes use じゅっぷん or じっぷん. Restrict this fix to clock
+// times so that other readings of 分 (e.g. 十分な) remain intact.
+function normalizeClockReading(jp: string, kana: string) {
+  const clock = jp.normalize('NFKC');
+  if (!/時(?:[1-5]0|[二三四五]?十)分/.test(clock)) return kana;
+  return kana.replace(/じ((?:に|さん|よん|ご)?)じゅう[ふぷ]ん/g, 'じ$1じゅっぷん');
+}
+
 function conversationError(err: unknown) {
   if (err instanceof Error && err.message.includes('[429]')) {
     return { ok: false as const, status: 429, error: 'AI đang bận. Hãy thử lại sau khoảng một phút.' };
@@ -474,6 +482,14 @@ replyReading: accurate kana of replyJp (九時二十分 = くじにじゅっぷ�
       ),
       usedTargetWords: check.data.usedTargetWords.filter((s) => validTargetSet.has(s))
     };
+    normalized.replyReading = normalizeClockReading(normalized.replyJp, normalized.replyReading);
+    const comparable = (s: string) => s.normalize('NFKC').replace(/[\s、。,.!?！？]/g, '');
+    const proposed = normalized.coach.naturalJp;
+    normalized.coach.issues = normalized.coach.issues.filter(issue =>
+      issue.originalSegment && userMessage.includes(issue.originalSegment) && issue.suggestion !== issue.originalSegment);
+    if (proposed && comparable(proposed) === comparable(userMessage) && !normalized.coach.issues.length) {
+      normalized.coach = { status: 'great', noteVi: 'Bạn có thể giữ nguyên câu này.', issues: [] };
+    }
     if (normalized.coach.status === 'great' || normalized.coach.naturalJp === normalized.replyJp) {
       delete normalized.coach.naturalJp;
     }

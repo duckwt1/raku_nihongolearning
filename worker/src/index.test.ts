@@ -376,3 +376,17 @@ it('checks mission evidence against the learner and suppresses mirrored correcti
     transcript:[{speaker:'partner',text:'何名様ですか。'}], learnerNow:'一人です。'
   });
 });
+
+it('avoids stale corrections and normalizes ten minutes in a clock time', async () => {
+  const scenario = BUILTIN_CONVERSATION_SCENARIOS[0]!;
+  const userMessage = '九時十分に連絡します。';
+  const provider = createMockProvider(() => JSON.stringify({
+    replyJp:'9時10分ですね。', replyReading:'くじじゅうぷんですね。',replyVi:'9 giờ 10 nhé.',
+    coach:{status:'fix',noteVi:'Sửa câu trước',naturalJp:userMessage,issues:[]},
+    evidence:[]
+  }));
+  const result = await handleConversationReply({scenario,userMessage},provider);
+  expect(result).toMatchObject({ok:true,data:{reply:{
+    replyReading:'くじじゅっぷんですね。',coach:{status:'great',issues:[]}
+  }}});
+});
