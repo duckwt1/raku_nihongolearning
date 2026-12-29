@@ -39,7 +39,7 @@ export function resolveApiBaseUrl(): string {
   return 'https://rakunihongo-duckwt.pages.dev';
 }
 
-async function postAiEndpoint<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+export async function postAiEndpoint<T>(path: string, payload: Record<string, unknown>): Promise<T> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) {
     throw new Error('Bạn cần đăng nhập (hoặc dùng thử ẩn danh ở tab Hồ sơ) để sử dụng gia sư AI.');

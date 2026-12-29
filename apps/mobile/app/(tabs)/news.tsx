@@ -31,7 +31,7 @@ import type { SavedPhraseCandidate } from '@raku/core';
 import { useRakuTheme } from '@/providers/ThemeProvider';
 import { useStudy } from '@/providers/StudyProvider';
 import {
-  extractContainingSentence,
+  reader,
   fetchNewsArticle,
   fetchNewsFeed,
   formatNewsTime,
@@ -50,6 +50,31 @@ import { speakJapanese, stopJapaneseSpeech } from '@/services/speech';
 import { hapticSelect, hapticTap } from '@/services/haptics';
 import { NewsWordLookupSheet } from '@/components/NewsWordLookupSheet';
 import { KanjiBottomSheet } from '@/components/KanjiBottomSheet';
+
+import { readerSources, newsSentences, feedNotice, type createNewsReader } from '@raku/core';
+
+function TranslateSentence({ text, accent }: { text: string; accent: string }) {
+  const [result, setResult] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function toggle() {
+    if (result) { setResult(''); return; }
+    setBusy(true);
+    setError('');
+    try { setResult(await reader.translate(text)); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Không thể dịch câu.'); }
+    finally { setBusy(false); }
+  }
+  const label = busy ? 'Đang dịch…' : result ? 'Ẩn dịch' : error ? 'Thử lại' : 'Dịch câu · AI';
+  return <View>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={toggle}
+      style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}>
+      <Text style={{color: accent, fontWeight: '600'}}>{label}</Text>
+    </Pressable>
+    {result || error ? <Text selectable accessibilityLiveRegion="polite"
+      style={{color: accent, lineHeight: 22, paddingBottom: 8}}>{result || error}</Text> : null}
+  </View>;
+}
 
 type NewsTab = NewsSourceId | 'custom';
 
@@ -95,13 +120,35 @@ export default function NewsScreen() {
   const [customTitle, setCustomTitle] = useState('');
   const [customText, setCustomText] = useState('');
 
+  const lookupRequest = useRef<AbortController | null>(null);
   const lookupSeqRef = useRef(0);
 
   const currentCategory =
-    sourceTab === 'yahoo' ? yahooCategory : sourceTab === 'nhk' ? nhkCategory : 'easy';
+    sourceTab === 'yahoo' ? yahooCategory : sourceTab === 'nhk' ? nhkCategory : sourceTab === 'matcha' ? 'easy' : 'latest';
 
+  const [annotate, setAnnotate] = useState<ReturnType<typeof createNewsReader>>();
+  const [dictionaryError, setDictionaryError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!activeArticle || annotate) return;
+    let current = true;
+    setDictionaryError(false);
+    reader.load().then(fn => { if (current) setAnnotate(() => fn); })
+      .catch(() => { if (current) setDictionaryError(true); });
+    return () => { current = false; };
+  }, [activeArticle, annotate, retry]);
+  const sentences = useMemo(() => {
+    const parts = activeArticle?.paragraphs.flatMap(newsSentences) || [];
+    return annotate ? parts.map(annotate) : parts;
+  }, [activeArticle, annotate]);
+  const titleParts = useMemo(() => activeArticle && annotate
+    ? annotate({text: activeArticle.title, segments: activeArticle.titleSegments}).segments
+    : activeArticle?.titleSegments, [activeArticle, annotate]);
+  const notice = feedNotice(feedItems);
+  const feedSeq = useRef(0);
   const loadFeed = useCallback(
     async (forceRefresh = false) => {
+      const requestId = ++feedSeq.current;
       if (sourceTab === 'custom') return;
       if (forceRefresh) {
         setIsRefreshing(true);
@@ -111,13 +158,14 @@ export default function NewsScreen() {
       setFeedError(null);
       try {
         const items = await fetchNewsFeed(sourceTab, currentCategory, { forceRefresh });
-        setFeedItems(items);
+        if (requestId === feedSeq.current) setFeedItems(items);
       } catch (err: unknown) {
+        if (requestId !== feedSeq.current) return;
         setFeedError(err instanceof Error ? err.message : 'Không thể tải danh sách tin tức.');
         setFeedItems([]);
       } finally {
-        setIsLoadingFeed(false);
-        setIsRefreshing(false);
+        if (requestId === feedSeq.current) setIsLoadingFeed(false);
+        if (requestId === feedSeq.current) setIsRefreshing(false);
       }
     },
     [sourceTab, currentCategory]
@@ -133,22 +181,27 @@ export default function NewsScreen() {
     };
   }, []);
 
-  const runWordLookup = useCallback(async (rawWord: string, paragraphText?: string) => {
+  const runWordLookup = useCallback(async (rawWord: string, paragraphText?: string, lemma?: string) => {
     const clean = rawWord.trim();
     if (!clean) return;
 
     hapticTap();
     const seq = ++lookupSeqRef.current;
+    lookupRequest.current?.abort();
+    const controller = new AbortController();
+    lookupRequest.current = controller;
     setLookupQuery(clean);
-    if (paragraphText !== undefined) {
-      setLookupContext(extractContainingSentence(paragraphText, clean));
-    }
+    setLookupEntries([]);
+    setLookupContext(paragraphText?.trim() || '');
     setLookupVisible(true);
     setIsLookingUp(true);
     setLookupError(null);
 
     try {
-      const entries = await lookupDictionary(clean);
+      let entries = await lookupDictionary(lemma || clean, controller.signal);
+      if (!entries.length && lemma && lemma !== clean && lookupSeqRef.current === seq) {
+        entries = await lookupDictionary(clean, controller.signal);
+      }
       if (lookupSeqRef.current === seq) {
         setLookupEntries(entries);
       }
@@ -180,18 +233,18 @@ export default function NewsScreen() {
             .map((t) => t.trim())
             .filter(Boolean)
             .map((text) => ({ text }))
-        : [{ text: item.title }];
+        : [];
 
       setActiveArticle({
         id: item.id,
-        source: 'nhk',
+        source: item.source,
         title: item.title,
         url: item.url,
         publishedAt: item.publishedAt,
-        mediaName: 'NHKニュース (Tin nhanh)',
+        mediaName: item.mediaName,
         imageUrl: item.imageUrl,
         paragraphs,
-        truncated: false,
+        truncated: true,
         hasFurigana: false
       });
       return;
@@ -271,7 +324,7 @@ export default function NewsScreen() {
 
   const totalCharCount = useMemo(() => {
     if (!activeArticle) return 0;
-    return activeArticle.paragraphs.reduce((acc, p) => acc + p.text.length, 0);
+    return activeArticle.paragraphs.reduce((acc, p) => acc + p.text.length, activeArticle.title.length);
   }, [activeArticle]);
 
   const fontSize = FONT_SIZES[fontScaleIdx] ?? 18;
@@ -319,9 +372,7 @@ export default function NewsScreen() {
   };
 
   const renderRubyParagraph = (segments: RubySegment[], paragraphText: string) => {
-    if (!showFurigana) {
-      return renderInteractiveText(paragraphText, paragraphText);
-    }
+
     return (
       <View style={styles.rubyWrap}>
         {segments.map((seg, idx) => {
@@ -330,20 +381,20 @@ export default function NewsScreen() {
             return (
               <Pressable
                 key={`rb_${idx}`}
-                onPress={() => void runWordLookup(seg.text, paragraphText)}
+                onPress={() => void runWordLookup(seg.text, paragraphText, seg.lemma)}
                 style={[
                   styles.rubyBlock,
                   isSelected && { backgroundColor: colors.accentSoft, borderRadius: 6 }
                 ]}
               >
-                <Text
+                {showFurigana && <Text
                   style={[
                     styles.rubyRt,
                     { color: colors.muted, fontFamily: typography.fontFamily.jpNative.regular }
                   ]}
                 >
                   {seg.furigana}
-                </Text>
+                </Text>}
                 <Text
                   style={[
                     styles.rubyBase,
@@ -402,6 +453,9 @@ export default function NewsScreen() {
               hapticSelect();
               stopJapaneseSpeech();
               setIsSpeakingAll(false);
+              lookupSeqRef.current++;
+              lookupRequest.current?.abort();
+              setIsLookingUp(false);
               setActiveArticle(null);
               setLookupVisible(false);
             }}
@@ -419,7 +473,7 @@ export default function NewsScreen() {
           </Pressable>
 
           <View style={styles.toolbarActions}>
-            {activeArticle.hasFurigana && (
+            {(annotate || activeArticle.hasFurigana) && (
               <Pressable
                 onPress={() => {
                   hapticSelect();
@@ -556,12 +610,16 @@ export default function NewsScreen() {
             </View>
 
             {/* Title */}
-            {renderInteractiveText(activeArticle.title, activeArticle.title, {
+            {titleParts?.length ? renderRubyParagraph(titleParts, activeArticle.title) : renderInteractiveText(activeArticle.title, activeArticle.title, {
               fontFamily: typography.fontFamily.jpNative.bold,
               fontSize: 21,
               lineHeight: 32
             })}
 
+            <TranslateSentence text={activeArticle.title} accent={colors.accent} />
+            {!annotate && <Text style={{color: colors.muted}} onPress={() => setRetry(n => n + 1)}>
+              {dictionaryError ? 'Chưa tải được furigana · Thử lại' : 'Đang tải từ điển furigana…'}
+            </Text>}
             {/* Tip */}
             <View
               style={[
@@ -589,12 +647,13 @@ export default function NewsScreen() {
 
             {/* Paragraphs */}
             <View style={styles.paragraphsWrap}>
-              {activeArticle.paragraphs.map((para, idx) => (
+              {sentences.map((para, idx) => (
                 <View key={idx} style={styles.paragraphRow}>
                   <View style={{ flex: 1 }}>
                     {para.segments && para.segments.length > 0
                       ? renderRubyParagraph(para.segments, para.text)
                       : renderInteractiveText(para.text, para.text)}
+                    <TranslateSentence text={para.text} accent={colors.accent} />
                   </View>
                   <Pressable
                     onPress={() => {
@@ -611,7 +670,7 @@ export default function NewsScreen() {
               ))}
             </View>
 
-            {(activeArticle.truncated || activeArticle.source === 'nhk') && activeArticle.url ? (
+            {activeArticle.truncated && activeArticle.url ? (
               <Pressable
                 onPress={() => void Linking.openURL(activeArticle.url!)}
                 style={[
@@ -625,8 +684,8 @@ export default function NewsScreen() {
                     { color: colors.muted, fontFamily: typography.fontFamily.viNative.regular }
                   ]}
                 >
-                  {activeArticle.source === 'nhk'
-                    ? 'Bản tin nhanh RSS từ NHK. Chạm để mở toàn văn trên NHK.'
+                  {activeArticle.source !== 'yahoo' && activeArticle.source !== 'matcha'
+                    ? 'Tin RSS · Mở toàn văn trên trang gốc.'
                     : 'Bài đã được rút gọn để đọc nhanh. Chạm để đọc toàn văn trên trang gốc.'}
                 </Text>
                 <ExternalLink size={15} color={colors.accent} />
@@ -744,8 +803,9 @@ export default function NewsScreen() {
           {(
             [
               { id: 'yahoo', label: 'Yahoo! News', desc: 'Tin ngắn 3–7 đoạn' },
-              { id: 'nhk', label: 'NHK Tin nhanh', desc: 'RSS 1–2 câu' },
-              { id: 'matcha', label: 'MATCHA Easy', desc: 'Có Furigana' },
+              { id: 'nhk', label: 'NHK ONE', desc: 'RSS 1–2 câu' },
+              ...readerSources,
+              { id: 'matcha', label: 'MATCHA Easy', desc: 'Kho bài dễ' },
               { id: 'custom', label: 'Dán bài đọc', desc: 'Copy & tra ngay' }
             ] as const
           ).map((tab) => {
@@ -793,6 +853,7 @@ export default function NewsScreen() {
           })}
         </ScrollView>
 
+        {sourceTab !== 'custom' && !isLoadingFeed && notice ? <Text style={{color: colors.muted, padding: 12}}>{notice}</Text> : null}
         {/* Category pills */}
         {sourceTab === 'yahoo' && (
           <ScrollView

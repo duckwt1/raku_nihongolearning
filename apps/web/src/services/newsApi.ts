@@ -1,10 +1,17 @@
 import { getApiUrl } from './apiClient';
 
-export type NewsSourceId = 'yahoo' | 'nhk' | 'matcha';
+import { newsTools, type ReaderSource } from '@raku/core';
+import { postAiEndpoint } from './conversationApi';
+export type NewsSourceId = ReaderSource;
+export const reader = newsTools('/ipadic-v1.json', async text => {
+  const result = await postAiEndpoint<{translation: string}>('/api/news/translate', {text});
+  return result.translation;
+});
 
 export interface RubySegment {
   text: string;
   furigana?: string;
+  lemma?: string;
 }
 
 export interface NewsFeedItem {
@@ -186,7 +193,7 @@ export async function fetchNewsArticle(
   return data.article;
 }
 
-export async function lookupDictionary(query: string): Promise<DictEntry[]> {
+export async function lookupDictionary(query: string, signal?: AbortSignal): Promise<DictEntry[]> {
   const clean = query.trim();
   if (!clean) return [];
 
@@ -200,7 +207,7 @@ export async function lookupDictionary(query: string): Promise<DictEntry[]> {
   }
 
   const params = new URLSearchParams({ q: clean });
-  const res = await fetch(getApiUrl(`/api/dict/lookup?${params.toString()}`));
+  const res = await fetch(getApiUrl(`/api/dict/lookup?${params.toString()}`), { signal });
   const data = (await res.json().catch(() => ({}))) as {
     entries?: DictEntry[];
     error?: string;
@@ -210,7 +217,7 @@ export async function lookupDictionary(query: string): Promise<DictEntry[]> {
   }
 
   const entries = Array.isArray(data.entries) ? data.entries : [];
-  dictMemoryCache.set(clean, entries);
+  if (entries.length) dictMemoryCache.set(clean, entries);
   if (entries.length > 0) {
     savePersistedDictCache(clean, entries);
   }

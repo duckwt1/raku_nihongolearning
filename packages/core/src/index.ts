@@ -16,3 +16,4 @@ export * from './conversation/schemas.js';
 export * from './conversation/scenarios.js';
 export * from './conversation/quickReplyBank.js';
 export * from './conversation/sentencePrompts.js';
+export * from './newsReader.js';

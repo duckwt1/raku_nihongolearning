@@ -9,7 +9,9 @@
     "deploy": "wrangler pages deploy --branch=main",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prebuild": "node build-lexicon.mjs",
+    "predev": "node build-lexicon.mjs"
   },
   "dependencies": {
     "@raku/core": "*",
@@ -32,6 +34,7 @@
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "kuromoji": "^0.1.2",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",

@@ -215,3 +215,27 @@ describe('Zero-AI Dictionary Lookup Handler', () => {
     }
   });
 });
+
+describe('News source adapters', () => {
+  it('reads RDF, CDATA, dates and removes duplicate or invalid links', () => {
+    const item = '<item rdf:about="x"><title><![CDATA[東京]]></title><link>http://www.asahi.com/articles/test</link><dc:date>2026-12-29</dc:date></item>';
+    const result = parseRssItems(item + item + item.replace('http://','file://'), 'asahi', 'latest');
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ title:'東京', mediaName:'Asahi', publishedAt:'2026-12-29', isFlashOnly:true, url:'https://www.asahi.com/articles/test' });
+  });
+
+  it('requests NHK ONE and surfaces empty upstream feeds', async () => {
+    let target = '';
+    const response = await handleNewsFeed(new URL('https://local/api/news/feed?source=nhk'), async input => {
+      target = String(input);
+      return new Response('<rss/>');
+    });
+    expect(target).toBe('https://news.web.nhk/n-data/conf/na/rss/cat0.xml');
+    expect(response).toMatchObject({ok:false,status:502});
+  });
+
+  it('requires login to translate', async () => {
+    const req = new Request('https://local/api/news/translate', {method:'POST',body:'{}'});
+    expect((await worker.fetch(req, {}, {} as ExecutionContext)).status).toBe(401);
+  });
+});

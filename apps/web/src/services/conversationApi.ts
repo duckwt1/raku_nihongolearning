@@ -13,7 +13,7 @@ import type {
 import { auth } from './firebase';
 import { getApiUrl } from './apiClient';
 
-async function postAiEndpoint<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+export async function postAiEndpoint<T>(path: string, payload: Record<string, unknown>): Promise<T> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) {
     throw new Error('Bạn cần đăng nhập (hoặc bấm Dùng thử ẩn danh ở tab Hồ sơ) để sử dụng gia sư AI.');

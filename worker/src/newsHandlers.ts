@@ -1,4 +1,11 @@
-export type NewsSourceId = 'yahoo' | 'nhk' | 'matcha';
+import { readerSources, type ReaderSource } from '@raku/core';
+export type NewsSourceId = ReaderSource;
+const extraFeeds = {
+  asahi: 'https://www.asahi.com/rss/asahi/newsheadlines.rdf',
+  mainichi: 'https://mainichi.jp/rss/etc/mainichi-flash.rss',
+  itmedia: 'https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml',
+  impress: 'https://www.watch.impress.co.jp/data/rss/1.0/ipw/feed.rdf'
+};
 
 export interface RubySegment {
   text: string;
@@ -70,13 +77,13 @@ const YAHOO_CATEGORY_FEEDS: Record<string, string> = {
 };
 
 const NHK_CATEGORY_FEEDS: Record<string, string> = {
-  cat0: 'https://www3.nhk.or.jp/rss/news/cat0.xml',
-  cat1: 'https://www3.nhk.or.jp/rss/news/cat1.xml',
-  cat3: 'https://www3.nhk.or.jp/rss/news/cat3.xml',
-  cat4: 'https://www3.nhk.or.jp/rss/news/cat4.xml',
-  cat5: 'https://www3.nhk.or.jp/rss/news/cat5.xml',
-  cat6: 'https://www3.nhk.or.jp/rss/news/cat6.xml',
-  cat7: 'https://www3.nhk.or.jp/rss/news/cat7.xml'
+  cat0: 'https://news.web.nhk/n-data/conf/na/rss/cat0.xml',
+  cat1: 'https://news.web.nhk/n-data/conf/na/rss/cat1.xml',
+  cat3: 'https://news.web.nhk/n-data/conf/na/rss/cat3.xml',
+  cat4: 'https://news.web.nhk/n-data/conf/na/rss/cat4.xml',
+  cat5: 'https://news.web.nhk/n-data/conf/na/rss/cat5.xml',
+  cat6: 'https://news.web.nhk/n-data/conf/na/rss/cat6.xml',
+  cat7: 'https://news.web.nhk/n-data/conf/na/rss/cat7.xml'
 };
 
 const MATCHA_EASY_FEED = 'https://matcha-jp.com/easy/feed';
@@ -180,7 +187,7 @@ function extractAttrValue(block: string, tagName: string, attrName: string): str
 
 function normalizeUrl(raw: string): string {
   const decoded = decodeHtmlEntities(raw).trim();
-  if (decoded.startsWith('http://www3.nhk.or.jp/')) {
+  if (/^http:\/\/(?:www3\.nhk\.or\.jp|www\.asahi\.com)\//.test(decoded)) {
     return decoded.replace(/^http:\/\//, 'https://');
   }
   return decoded;
@@ -198,7 +205,7 @@ export function parseRssItems(
   limit = 16
 ): NewsFeedItem[] {
   const items: NewsFeedItem[] = [];
-  const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   let match: RegExpExecArray | null;
   let index = 0;
 
@@ -215,11 +222,11 @@ export function parseRssItems(
       undefined;
 
     const url = normalizeUrl(rawLink);
-    if (!rawTitle || !url) continue;
+    if (!rawTitle || !/^https:\/\//i.test(url) || items.some(i => i.url === url)) continue;
 
     if (source === 'matcha') {
       const parsedTitle = parseRubyHtml(rawTitle);
-      const summary = stripHtmlTags(rawDesc);
+      const summary = stripHtmlTags(decodeHtmlEntities(rawDesc));
       items.push({
         id: makeItemId(source, url, index++),
         source,
@@ -234,8 +241,8 @@ export function parseRssItems(
         isFlashOnly: false
       });
     } else {
-      const title = stripHtmlTags(rawTitle);
-      const summary = stripHtmlTags(rawDesc);
+      const title = stripHtmlTags(decodeHtmlEntities(rawTitle));
+      const summary = stripHtmlTags(decodeHtmlEntities(rawDesc));
       items.push({
         id: makeItemId(source, url, index++),
         source,
@@ -245,8 +252,8 @@ export function parseRssItems(
         url,
         publishedAt: rawPubDate,
         imageUrl,
-        mediaName: source === 'nhk' ? 'NHKニュース' : 'Yahoo!ニュース',
-        isFlashOnly: source === 'nhk'
+        mediaName: readerSources.find(t => t.id === source)?.label ?? (source === 'nhk' ? 'NHKニュース' : 'Yahoo!ニュース'),
+        isFlashOnly: source !== 'yahoo'
       });
     }
   }
@@ -411,7 +418,7 @@ export function extractMatchaArticleFromRss(
   xml: string,
   targetUrl: string
 ): NewsArticleDetail | null {
-  const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   let match: RegExpExecArray | null;
 
   while ((match = itemRegex.exec(xml)) !== null) {
@@ -470,8 +477,8 @@ export async function handleNewsFeed(
   fetchFn: typeof fetch = fetch
 ): Promise<NewsHandlerResult<{ source: NewsSourceId; category: string; items: NewsFeedItem[] }> | NewsHandlerError> {
   const sourceParam = (url.searchParams.get('source') || 'yahoo').toLowerCase() as NewsSourceId;
-  if (sourceParam !== 'yahoo' && sourceParam !== 'nhk' && sourceParam !== 'matcha') {
-    return { ok: false, status: 400, error: 'Nguồn báo không hợp lệ (chỉ hỗ trợ yahoo, nhk, matcha).' };
+  if (sourceParam !== 'yahoo' && sourceParam !== 'nhk' && sourceParam !== 'matcha' && !readerSources.some(t => t.id === sourceParam)) {
+    return { ok: false, status: 400, error: 'Nguồn báo không hợp lệ.' };
   }
 
   let feedUrl = '';
@@ -485,19 +492,23 @@ export async function handleNewsFeed(
     const requestedCat = url.searchParams.get('category') || 'cat0';
     category = NHK_CATEGORY_FEEDS[requestedCat] ? requestedCat : 'cat0';
     feedUrl = NHK_CATEGORY_FEEDS[category]!;
+  } else if (sourceParam !== 'matcha') {
+    category = 'latest';
+    feedUrl = extraFeeds[sourceParam];
   } else {
     category = 'easy';
     feedUrl = MATCHA_EASY_FEED;
   }
 
   try {
-    const res = await fetchFn(feedUrl, { headers: FETCH_HEADERS });
+    const res = await fetchFn(feedUrl, { headers: { Accept: 'application/rss+xml, application/rdf+xml, application/xml, */*' } });
     if (!res.ok) {
       return { ok: false, status: 502, error: `Không thể tải danh sách tin từ ${sourceParam} (HTTP ${res.status}).` };
     }
     const xml = await res.text();
     const limit = sourceParam === 'nhk' ? 20 : 12;
     const items = parseRssItems(xml, sourceParam, category, limit);
+    if (!items.length) return { ok: false, status: 502, error: 'Nguồn báo không trả về bài hợp lệ. Hãy thử nguồn khác.' };
     return {
       ok: true,
       data: { source: sourceParam, category, items },

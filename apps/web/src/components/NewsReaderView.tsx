@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { Deck, Kanji, SavedPhraseCandidate } from '@raku/core';
 import {
-  extractContainingSentence,
+  reader,
   fetchNewsArticle,
   fetchNewsFeed,
   formatNewsTime,
@@ -33,6 +33,28 @@ import {
 } from '../services/newsApi';
 import { speakJapanese, stopJapaneseSpeech } from '../services/speech';
 import { NewsWordLookupPanel } from './NewsWordLookupDrawer';
+
+import { readerSources, newsSentences, feedNotice, type createNewsReader } from '@raku/core';
+
+function TranslateSentence({ text }: { text: string }) {
+  const [result, setResult] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function toggle() {
+    if (result) { setResult(''); return; }
+    setBusy(true);
+    setError('');
+    try { setResult(await reader.translate(text)); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Không thể dịch câu.'); }
+    finally { setBusy(false); }
+  }
+  const label = busy ? 'Đang dịch…' : result ? 'Ẩn dịch' : error ? 'Thử lại' : 'Dịch câu · AI';
+  return <div className="text-sm leading-relaxed">
+    <button type="button" className="py-1.5 font-medium text-raku-accent hover:underline" disabled={busy} onClick={toggle}>{label}</button>
+    <div aria-live="polite">{result && <p className="rounded-lg bg-raku-subtle p-3 text-raku-ink">{result}</p>}
+      {error && <p className="text-red-600">{error}</p>}</div>
+  </div>;
+}
 
 type NewsTab = NewsSourceId | 'custom';
 
@@ -65,7 +87,7 @@ function InteractiveParagraph({
   showFurigana: boolean;
   selectedWord: string;
   fontClass: string;
-  onPickToken: (word: string, paragraphText: string) => void;
+  onPickToken: (word: string, paragraphText: string, lemma?: string) => void;
   onSpeakParagraph: (paragraphText: string) => void;
 }) {
   const renderTokens = (text: string, keyPrefix: string) => {
@@ -106,7 +128,7 @@ function InteractiveParagraph({
         return (
           <ruby
             key={`rb_${idx}`}
-            onClick={() => onPickToken(seg.text, paragraph.text)}
+            onClick={() => onPickToken(seg.text, paragraph.text, seg.lemma)}
             className={`cursor-pointer rounded px-0.5 transition-colors ${
               isSelected
                 ? 'bg-raku-accent/20 text-raku-accent'
@@ -128,11 +150,12 @@ function InteractiveParagraph({
 
   return (
     <div className="group relative flex items-start gap-2">
-      <p className={`flex-1 font-jp text-raku-ink ${fontClass}`}>
+      <div className="min-w-0 flex-1"><p data-sentence={paragraph.text} className={`font-jp text-raku-ink ${fontClass}`}>
         {paragraph.segments && paragraph.segments.length > 0
           ? renderRubySegments(paragraph.segments)
           : renderTokens(paragraph.text, 'p')}
       </p>
+      <TranslateSentence text={paragraph.text} /></div>
       <button
         type="button"
         onClick={() => onSpeakParagraph(paragraph.text)}
@@ -185,24 +208,47 @@ export function NewsReaderView({
   // Floating selection lookup button
   const [selectionCandidate, setSelectionCandidate] = useState<string>('');
   const articleBodyRef = useRef<HTMLDivElement | null>(null);
+  const lookupRequest = useRef<AbortController | null>(null);
   const lookupSeqRef = useRef(0);
 
   const currentCategory =
-    sourceTab === 'yahoo' ? yahooCategory : sourceTab === 'nhk' ? nhkCategory : 'easy';
+    sourceTab === 'yahoo' ? yahooCategory : sourceTab === 'nhk' ? nhkCategory : sourceTab === 'matcha' ? 'easy' : 'latest';
 
+  const [annotate, setAnnotate] = useState<ReturnType<typeof createNewsReader>>();
+  const [dictionaryError, setDictionaryError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!activeArticle || annotate) return;
+    let current = true;
+    setDictionaryError(false);
+    reader.load().then(fn => { if (current) setAnnotate(() => fn); })
+      .catch(() => { if (current) setDictionaryError(true); });
+    return () => { current = false; };
+  }, [activeArticle, annotate, retry]);
+  const sentences = useMemo(() => {
+    const parts = activeArticle?.paragraphs.flatMap(newsSentences) || [];
+    return annotate ? parts.map(annotate) : parts;
+  }, [activeArticle, annotate]);
+  const titleParts = useMemo(() => activeArticle && annotate
+    ? annotate({text: activeArticle.title, segments: activeArticle.titleSegments}).segments
+    : activeArticle?.titleSegments, [activeArticle, annotate]);
+  const notice = feedNotice(feedItems);
+  const feedSeq = useRef(0);
   const loadFeed = useCallback(
     async (forceRefresh = false) => {
+      const requestId = ++feedSeq.current;
       if (sourceTab === 'custom') return;
       setIsLoadingFeed(true);
       setFeedError(null);
       try {
         const items = await fetchNewsFeed(sourceTab, currentCategory, { forceRefresh });
-        setFeedItems(items);
+        if (requestId === feedSeq.current) setFeedItems(items);
       } catch (err: unknown) {
+        if (requestId !== feedSeq.current) return;
         setFeedError(err instanceof Error ? err.message : 'Không thể tải danh sách tin tức.');
         setFeedItems([]);
       } finally {
-        setIsLoadingFeed(false);
+        if (requestId === feedSeq.current) setIsLoadingFeed(false);
       }
     },
     [sourceTab, currentCategory]
@@ -218,21 +264,26 @@ export function NewsReaderView({
     };
   }, []);
 
-  const runWordLookup = useCallback(async (rawWord: string, paragraphText?: string) => {
+  const runWordLookup = useCallback(async (rawWord: string, paragraphText?: string, lemma?: string) => {
     const clean = rawWord.trim();
     if (!clean) return;
 
     const seq = ++lookupSeqRef.current;
+    lookupRequest.current?.abort();
+    const controller = new AbortController();
+    lookupRequest.current = controller;
     setLookupQuery(clean);
-    if (paragraphText !== undefined) {
-      setLookupContext(extractContainingSentence(paragraphText, clean));
-    }
+    setLookupEntries([]);
+    setLookupContext(paragraphText?.trim() || '');
     setIsLookingUp(true);
     setLookupError(null);
     setIsMobileSheetOpen(true);
 
     try {
-      const entries = await lookupDictionary(clean);
+      let entries = await lookupDictionary(lemma || clean, controller.signal);
+      if (!entries.length && lemma && lemma !== clean && lookupSeqRef.current === seq) {
+        entries = await lookupDictionary(clean, controller.signal);
+      }
       if (lookupSeqRef.current === seq) {
         setLookupEntries(entries);
       }
@@ -257,7 +308,7 @@ export function NewsReaderView({
     setLookupContext('');
     setSelectionCandidate('');
 
-    // NHK RSS flash items are already short complete cards
+    // RSS-only sources expose a headline and optional summary.
     if (item.isFlashOnly) {
       const paragraphs: NewsArticleParagraph[] = item.summary
         ? item.summary
@@ -265,18 +316,18 @@ export function NewsReaderView({
             .map((t) => t.trim())
             .filter(Boolean)
             .map((text) => ({ text }))
-        : [{ text: item.title }];
+        : [];
 
       setActiveArticle({
         id: item.id,
-        source: 'nhk',
+        source: item.source,
         title: item.title,
         url: item.url,
         publishedAt: item.publishedAt,
-        mediaName: 'NHKニュース (Tin nhanh RSS)',
+        mediaName: item.mediaName,
         imageUrl: item.imageUrl,
         paragraphs,
-        truncated: false,
+        truncated: true,
         hasFurigana: false
       });
       return;
@@ -343,6 +394,7 @@ export function NewsReaderView({
     });
   };
 
+  const selectionContext = useRef('');
   const handleMouseUpInArticle = () => {
     if (typeof window === 'undefined') return;
     const sel = window.getSelection();
@@ -352,6 +404,8 @@ export function NewsReaderView({
       selected.length <= 24 &&
       /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/.test(selected)
     ) {
+      const owner = sel?.anchorNode?.parentElement?.closest('[data-sentence]');
+      selectionContext.current = owner?.getAttribute('data-sentence') || '';
       setSelectionCandidate(selected);
     } else {
       setSelectionCandidate('');
@@ -360,7 +414,7 @@ export function NewsReaderView({
 
   const totalCharCount = useMemo(() => {
     if (!activeArticle) return 0;
-    return activeArticle.paragraphs.reduce((acc, p) => acc + p.text.length, 0);
+    return activeArticle.paragraphs.reduce((acc, p) => acc + p.text.length, activeArticle.title.length);
   }, [activeArticle]);
 
   const handleSaveWord = (phrase: SavedPhraseCandidate, deckId: string): boolean => {
@@ -379,6 +433,9 @@ export function NewsReaderView({
             onClick={() => {
               stopJapaneseSpeech();
               setIsSpeakingAll(false);
+              lookupSeqRef.current++;
+              lookupRequest.current?.abort();
+              setIsLookingUp(false);
               setActiveArticle(null);
               setIsMobileSheetOpen(false);
             }}
@@ -389,7 +446,7 @@ export function NewsReaderView({
           </button>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {activeArticle.hasFurigana && (
+            {(annotate || activeArticle.hasFurigana) && (
               <button
                 type="button"
                 onClick={() => setShowFurigana((v) => !v)}
@@ -467,7 +524,7 @@ export function NewsReaderView({
             <button
               type="button"
               onClick={() => {
-                void runWordLookup(selectionCandidate);
+                void runWordLookup(selectionCandidate, selectionContext.current);
                 setSelectionCandidate('');
               }}
               className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-raku-accent px-2.5 py-1 font-semibold text-white hover:bg-raku-accent-hover"
@@ -498,13 +555,13 @@ export function NewsReaderView({
             </div>
 
             {/* Interactive Title */}
-            <h1 className="font-jp text-xl font-bold leading-snug text-raku-ink sm:text-2xl">
-              {activeArticle.titleSegments && activeArticle.titleSegments.length > 0
-                ? activeArticle.titleSegments.map((seg, idx) =>
+            <h1 data-sentence={activeArticle.title} className="font-jp text-xl font-bold leading-snug text-raku-ink sm:text-2xl">
+              {titleParts?.length
+                ? titleParts.map((seg, idx) =>
                     seg.furigana ? (
                       <ruby
                         key={idx}
-                        onClick={() => void runWordLookup(seg.text, activeArticle.title)}
+                        onClick={() => void runWordLookup(seg.text, activeArticle.title, seg.lemma)}
                         className="cursor-pointer rounded px-0.5 hover:bg-raku-accent-soft"
                       >
                         {seg.text}
@@ -546,6 +603,10 @@ export function NewsReaderView({
                     )
                   )}
             </h1>
+            <TranslateSentence key={activeArticle.title} text={activeArticle.title} />
+            {!annotate && (dictionaryError
+              ? <button className="text-sm text-raku-accent" onClick={() => setRetry(n => n + 1)}>Chưa tải được furigana · Thử lại</button>
+              : <small>Đang tải từ điển furigana…</small>)}
 
             {/* Tip */}
             <div className="rounded-xl border border-raku-line bg-raku-canvas/80 px-3.5 py-2 text-xs text-raku-muted">
@@ -565,14 +626,14 @@ export function NewsReaderView({
 
             {/* Paragraphs */}
             <div className="space-y-4">
-              {activeArticle.paragraphs.map((para, idx) => (
+              {sentences.map((para, idx) => (
                 <InteractiveParagraph
                   key={idx}
                   paragraph={para}
                   showFurigana={showFurigana}
                   selectedWord={lookupQuery}
                   fontClass={FONT_SIZE_CLASSES[fontScaleIdx] || FONT_SIZE_CLASSES[1]!}
-                  onPickToken={(word, paraText) => void runWordLookup(word, paraText)}
+                  onPickToken={runWordLookup}
                   onSpeakParagraph={(paraText) => {
                     setIsSpeakingAll(false);
                     speakJapanese(paraText, { rate: 0.92 });
@@ -582,11 +643,11 @@ export function NewsReaderView({
             </div>
 
             {/* Footer / truncation notice */}
-            {(activeArticle.truncated || activeArticle.source === 'nhk') && activeArticle.url && (
+            {activeArticle.truncated && activeArticle.url && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-raku-line bg-raku-subtle/70 px-4 py-3 text-xs text-raku-muted">
                 <span>
-                  {activeArticle.source === 'nhk'
-                    ? 'Bản tin nhanh ngắn gọn từ RSS chính thức của NHK.'
+                  {activeArticle.source !== 'yahoo' && activeArticle.source !== 'matcha'
+                    ? 'Tin RSS · Xem toàn văn tại nguồn.'
                     : 'Bài đã được rút gọn các đoạn chính để luyện đọc nhanh mỗi ngày.'}
                 </span>
                 <a
@@ -692,8 +753,9 @@ export function NewsReaderView({
         {(
           [
             { id: 'yahoo', label: 'Yahoo! News', desc: 'Tin ngắn 3–7 đoạn' },
-            { id: 'nhk', label: 'NHK Tin nhanh', desc: 'RSS 1–2 câu' },
-            { id: 'matcha', label: 'MATCHA Easy', desc: 'Có sẵn Furigana' },
+            { id: 'nhk', label: 'NHK ONE', desc: 'RSS 1–2 câu' },
+            ...readerSources,
+              { id: 'matcha', label: 'MATCHA Easy', desc: 'Kho bài dễ' },
             { id: 'custom', label: 'Dán bài tự đọc', desc: 'Copy & tra ngay' }
           ] as const
         ).map((tab) => {
@@ -721,6 +783,7 @@ export function NewsReaderView({
         })}
       </div>
 
+      {sourceTab !== 'custom' && !isLoadingFeed && notice && <p role="status" className="rounded-xl bg-raku-subtle p-3 text-sm text-raku-muted">{notice}</p>}
       {/* Category Pills for Yahoo / NHK */}
       {sourceTab === 'yahoo' && (
         <div className="flex flex-wrap gap-1.5">

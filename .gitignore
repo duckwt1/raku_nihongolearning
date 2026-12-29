@@ -47,3 +47,4 @@ coverage/
 *.mov
 *.webm
 
+/apps/web/public/ipadic-v1.json
