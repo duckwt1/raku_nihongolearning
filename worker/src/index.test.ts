@@ -2,6 +2,7 @@ import { roleplayBranches } from './roleplayBranches.js';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_CONVERSATION_SCENARIOS } from '@raku/core';
 import {
+  conversationJsonSchema,
   resolveAiProvider,
   type AiGenerateOptions,
   type AiProvider
@@ -347,4 +348,13 @@ describe('actor-only details', () => {
     await handleConversationReply({...body,scenario:{...scenario,isCustom:true}},provider);
     expect(provider.calls[2]?.systemPrompt).not.toContain(branches[1]);
   });
+});
+
+it('requires complete nested JSON structures and preserves allowed coach statuses', () => {
+  expect(conversationJsonSchema({type:'OBJECT', properties:{
+    coaches:{type:'ARRAY',items:{type:'OBJECT',properties:{status:{type:'STRING',enum:['great','fix']}}}}
+  }})).toEqual({type:'object',required:['coaches'],additionalProperties:false,properties:{
+    coaches:{type:'array',items:{type:'object',required:['status'],additionalProperties:false,
+      properties:{status:{type:'string',enum:['great','fix']}}}}
+  }});
 });

@@ -21,7 +21,7 @@ function reply(provider?: string) {
       scenario: BUILTIN_CONVERSATION_SCENARIOS[0], userMessage: '一人です。'
     })
   });
-  return worker.fetch(req, { AI_PROVIDER: provider, GEMINI_API_KEY: 'test' }, {} as ExecutionContext);
+  return worker.fetch(req, { AI_PROVIDER: provider, GROQ_API_KEY: 'test' }, {} as ExecutionContext);
 }
 
 it('retries a rate-limited automatic provider once and respects an explicit selection', async () => {

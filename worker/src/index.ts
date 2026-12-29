@@ -434,15 +434,13 @@ ${safeText}
 
         const handle = url.pathname.endsWith('/reply') ? handleConversationReply
           : url.pathname.endsWith('/hint') ? handleConversationHint : handleConversationSummary;
-        let result = await handle(rawBody, provider);
+        const automaticGroq = provider.name === 'Groq' && !env.AI_PROVIDER && !env.AI_BASE_URL && !env.AI_MODEL;
+        const primary = automaticGroq ? resolveAiProvider({ ...env, AI_MODEL: 'openai/gpt-oss-120b' }) : provider;
+        let result = await handle(rawBody, primary || provider);
         // Only auto-selected providers can fall back. Never retry invalid user input.
-        if (!result.ok && [429, 502].includes(result.status) && provider.name === 'Groq'
-          && !env.AI_PROVIDER && !env.AI_BASE_URL && !env.AI_MODEL && env.GEMINI_API_KEY) {
-          const backup = resolveAiProvider({ ...env, AI_PROVIDER: 'gemini' });
-          if (backup) {
-            const retry = await handle(rawBody, backup);
-            if (retry.ok || result.status !== 429) result = retry;
-          }
+        if (!result.ok && [429, 502].includes(result.status) && automaticGroq) {
+          const retry = await handle(rawBody, provider);
+          if (retry.ok || result.status !== 429) result = retry;
         }
         if (!result.ok) return jsonResponse({ error: result.error }, result.status);
         return jsonResponse({ success: true, ...result.data });

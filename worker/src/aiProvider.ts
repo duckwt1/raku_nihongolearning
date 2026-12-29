@@ -28,6 +28,7 @@ export interface AiGenerateOptions {
   history?: AiConversationTurn[];
   temperature?: number;
   responseSchema?: Record<string, unknown>;
+  strictConversation?: boolean;
   thinkingBudget?: number;
   timeoutMs?: number;
 }
@@ -194,6 +195,19 @@ export class GeminiAiProvider implements AiProvider {
   }
 }
 
+// The conversation schemas use Gemini's uppercase types. Groq strict mode
+// requires lowercase types, closed objects and every property marked required.
+export function conversationJsonSchema(node: Record<string, unknown>): Record<string, unknown> {
+  const type = String(node.type).toLowerCase();
+  if (type === 'object') {
+    const props = node.properties as Record<string, Record<string, unknown>>;
+    return { type, additionalProperties: false, required: Object.keys(props),
+      properties: Object.fromEntries(Object.entries(props).map(([key, value]) => [key, conversationJsonSchema(value)])) };
+  }
+  if (type === 'array') return { type, items: conversationJsonSchema(node.items as Record<string, unknown>) };
+  return node.enum ? { type, enum: node.enum } : { type };
+}
+
 export class OpenAiCompatibleAiProvider implements AiProvider {
   name: string;
   model: string;
@@ -220,7 +234,9 @@ export class OpenAiCompatibleAiProvider implements AiProvider {
       ? this.baseUrl
       : `${this.baseUrl}/chat/completions`;
 
-    const schemaHint = options.responseSchema ? buildJsonSchemaHint(options.responseSchema) : '';
+    const strict = options.strictConversation && this.name === 'Groq' &&
+      [DEFAULT_GROQ_MODEL, 'openai/gpt-oss-120b'].includes(this.model) && options.responseSchema;
+    const schemaHint = options.responseSchema && !strict ? buildJsonSchemaHint(options.responseSchema) : '';
     const systemContent = `${options.systemPrompt}${schemaHint}`;
 
     const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
@@ -247,7 +263,12 @@ export class OpenAiCompatibleAiProvider implements AiProvider {
       model: this.model,
       messages,
       temperature: options.temperature ?? 0.2,
-      ...(expectsJsonObject ? { response_format: { type: 'json_object' } } : {})
+      ...(strict ? {
+        response_format: { type: 'json_schema', json_schema: {
+          name: 'conversation', strict: true, schema: conversationJsonSchema(strict)
+        } },
+        ...(this.model === 'openai/gpt-oss-120b' ? {reasoning_effort: 'low'} : {})
+      } : expectsJsonObject ? { response_format: { type: 'json_object' } } : {})
     };
 
     const timeoutMs = options.timeoutMs ?? 25000;
